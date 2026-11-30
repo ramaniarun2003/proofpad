@@ -15,14 +15,14 @@ internal fun RecognizeResponse.withArraySteps(): RecognizeResponse {
     val body = arrayBody(latex) ?: return this
     val rows = arrayRows(body)
     val firstRow = rows.firstOrNull() ?: return this
-    val firstEquals = firstRow.topLevelEquals().firstOrNull()?.range?.first ?: firstRow.length
-    val rightSide = firstRow.verificationExpression()
-    val given = firstRow.substring(0, firstEquals).trim().ifEmpty { rightSide }
+    val boundaries = listOf(-1) + firstRow.topLevelEquals().map { it.range.first } + firstRow.length
+    val expressions = boundaries.zipWithNext { start, end -> firstRow.substring(start + 1, end).trim() }
+    val given = expressions.firstOrNull { it.isNotEmpty() } ?: return this
     val identified = problemLatex.trim()
     // Identify can normalize a series and extract a convergence claim written on the same row.
     val inlineSeriesClaim = topicGuess == "series" && problemIndex == 0 && splitAt != "line" &&
         firstRow.startsWith("\\sum") && identified.startsWith("\\sum") && steps.any(Claim::isClaim)
-    val sameProblem = identified.isNotEmpty() && (identified == given || identified == rightSide || inlineSeriesClaim)
+    val sameProblem = identified.isNotEmpty() && (identified in expressions || inlineSeriesClaim)
     val problem = if (sameProblem) identified else given
     val topicMatches = sameProblem || (problemIndex == 0 && (identified.isEmpty() || identified.startsWith("$problem ")))
     return copy(
@@ -42,12 +42,9 @@ internal fun verificationExpressions(problem: String, steps: List<String>, split
     if (splitAt != ARRAY_SPLIT) {
         return steps.map { it.trim().removePrefix("=").trim() }.filter { it.isNotEmpty() }
     }
-    val work = if (steps.firstOrNull()?.trim() == problem.trim()) {
-        steps.drop(1)
-    } else {
-        steps
-    }
-    return work.map { it.verificationExpression() }.filter { it.isNotEmpty() }
+    val expressions = steps.map { it.verificationExpression() }
+    val work = if (expressions.firstOrNull() == problem.trim()) expressions.drop(1) else expressions
+    return work.filter { it.isNotEmpty() }
 }
 
 private fun arrayBody(latex: String): String? {

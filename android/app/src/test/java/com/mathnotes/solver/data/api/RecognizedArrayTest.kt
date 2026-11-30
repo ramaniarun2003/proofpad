@@ -57,6 +57,17 @@ class RecognizedArrayTest {
         assertEquals(listOf(problem, nested), result.steps)
     }
 
+    @Test fun a_label_before_the_given_does_not_replace_the_identified_problem() {
+        val problem = """\frac{d}{dx} x"""
+        val row = "y = $problem"
+        val latex = "\\begin{array}{l}\r\n$row\r\n1\r\n\\end{array}"
+        val result = response(latex).copy(problemLatex = problem, topicGuess = "derivative").withArraySteps()
+
+        assertEquals(problem, result.problemLatex)
+        assertEquals(listOf(row, "1"), result.steps)
+        assertEquals(listOf("1"), verificationExpressions(problem, result.steps, result.splitAt))
+    }
+
     @Test fun non_arrays_keep_the_recognition_split() {
         val recognized = response("""\begin{aligned}\int x\,dx &= \frac{x^2}{2} + C\end{aligned}""")
             .copy(problemLatex = """\int x\,dx""", steps = listOf("""\frac{x^2}{2} + C"""))
