@@ -12,6 +12,7 @@ import com.mathnotes.solver.data.api.SolveResponse
 import com.mathnotes.solver.data.api.Step
 import com.mathnotes.solver.data.api.VerifyRequest
 import com.mathnotes.solver.data.api.VerifyResponse
+import com.mathnotes.solver.data.api.withArraySteps
 import com.mathnotes.solver.data.db.AppDatabase
 import com.mathnotes.solver.data.db.Difficulty
 import com.mathnotes.solver.data.db.SessionEntity
@@ -60,7 +61,7 @@ class SolverRepository(context: Context) {
         val part = MultipartBody.Part.createFormData(
             "image", imageFile.name, imageFile.asRequestBody("image/jpeg".toMediaType())
         )
-        val resp = api.recognize(part, deviceId.toRequestBody("text/plain".toMediaType()))
+        val resp = api.recognize(part, deviceId.toRequestBody("text/plain".toMediaType())).withArraySteps()
         val corrected = correctLatex(resp.latex, resp.confidence)
         // The per-user corrections apply to the split pieces too, so Review shows them corrected.
         val problem = correctLatex(resp.problemLatex.ifBlank { resp.latex }, resp.confidence)

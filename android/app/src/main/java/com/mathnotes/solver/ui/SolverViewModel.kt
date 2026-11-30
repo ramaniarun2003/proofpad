@@ -18,6 +18,7 @@ import com.mathnotes.solver.data.WelcomePrefs
 import com.mathnotes.solver.data.api.SolveResponse
 import com.mathnotes.solver.data.api.Step
 import com.mathnotes.solver.data.api.Verdict
+import com.mathnotes.solver.data.api.verificationExpressions
 import com.mathnotes.solver.data.db.Difficulty
 import com.mathnotes.solver.data.db.FolderWithCount
 import com.mathnotes.solver.data.db.HandwritingSample
@@ -441,7 +442,6 @@ class SolverViewModel(app: Application, private val saved: SavedStateHandle) : A
                 withContext(Dispatchers.IO) { raw.delete() }
                 if (lastCapture?.raw == raw) lastCapture = null
                 if (pendingGalleryFile == raw) pendingGalleryFile = null
-                // The backend's Identify split: the problem, then the student's own steps in order.
                 val originalProblem = rec.problemLatex.ifBlank { rec.latex.trim() }
                 val finalSteps = rec.steps
                 val topicToUse = if (topicHint != "unknown") topicHint else rec.topicGuess
@@ -535,7 +535,7 @@ class SolverViewModel(app: Application, private val saved: SavedStateHandle) : A
     fun verify() {
         val s = _state.value
         if (s.busy) return   // a second tap while the first request is in flight
-        val chain = s.userSteps.map { it.trim().removePrefix("=").trim() }.filter { it.isNotEmpty() }
+        val chain = verificationExpressions(s.latex, s.userSteps, s.rawLatex)
         if (chain.isEmpty()) { solve(); return }
         _state.update { it.copy(busy = true, status = "Verifying steps…", error = null, parseError = null) }
         requestJob = viewModelScope.launch {
