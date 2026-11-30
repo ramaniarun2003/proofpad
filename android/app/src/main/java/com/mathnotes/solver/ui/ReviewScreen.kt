@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -62,6 +64,7 @@ import com.mathnotes.solver.data.api.BackendState
 import com.mathnotes.solver.ui.components.BackendSheet
 import com.mathnotes.solver.ui.components.BackendStatusChip
 import com.mathnotes.solver.data.api.Claim
+import com.mathnotes.solver.data.api.verificationExpressions
 import com.mathnotes.solver.ui.components.NotepadBottomBar
 import com.mathnotes.solver.ui.components.NotepadHeader
 import com.mathnotes.solver.ui.components.NotepadLabel
@@ -89,6 +92,9 @@ private val TOPIC_OPTIONS = listOf("Integrate" to "integral", "Differentiate" to
 @Composable
 fun ReviewScreen(vm: SolverViewModel, onSolved: () -> Unit, onRetake: () -> Unit) {
     val state by vm.state.collectAsState()
+    val hasWork = remember(state.latex, state.userSteps, state.splitAt) {
+        verificationExpressions(state.latex, state.userSteps, state.splitAt).isNotEmpty()
+    }
     LaunchedEffect(state.result) { if (state.result != null) onSolved() }
     // Restarted with nothing to restore (an old or unreadable saved state): go back to Capture.
     LaunchedEffect(Unit) { if (!vm.state.value.hasCapture) onRetake() }
@@ -289,7 +295,8 @@ fun ReviewScreen(vm: SolverViewModel, onSolved: () -> Unit, onRetake: () -> Unit
                                 unfocusedBorderColor = NotepadColors.ChipBorder,
                                 cursorColor = NotepadColors.Ink,
                             ),
-                            minLines = 1,
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         )
                         StepOverflowMenu(
                             onMerge = if (isClaim) null else ({ vm.mergeStepIntoProblem(index) }),
@@ -348,7 +355,7 @@ fun ReviewScreen(vm: SolverViewModel, onSolved: () -> Unit, onRetake: () -> Unit
                 modifier = Modifier.weight(1.4f).height(48.dp),
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = NotepadColors.Ink, contentColor = NotepadColors.Paper),
-            ) { Text(if (state.userSteps.any { it.isNotBlank() }) "Check my steps" else "Solve it", fontFamily = NotepadFonts.Inter, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
+            ) { Text(if (hasWork) "Check my steps" else "Solve it", fontFamily = NotepadFonts.Inter, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
         }
     }
 }
