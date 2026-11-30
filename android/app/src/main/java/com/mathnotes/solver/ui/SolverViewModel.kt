@@ -535,7 +535,7 @@ class SolverViewModel(app: Application, private val saved: SavedStateHandle) : A
     fun verify() {
         val s = _state.value
         if (s.busy) return   // a second tap while the first request is in flight
-        val chain = verificationExpressions(s.latex, s.userSteps, s.rawLatex)
+        val chain = verificationExpressions(s.latex, s.userSteps, s.splitAt)
         if (chain.isEmpty()) { solve(); return }
         _state.update { it.copy(busy = true, status = "Verifying steps…", error = null, parseError = null) }
         requestJob = viewModelScope.launch {

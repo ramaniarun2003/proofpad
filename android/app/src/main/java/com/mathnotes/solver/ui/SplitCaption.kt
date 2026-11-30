@@ -1,15 +1,17 @@
 package com.mathnotes.solver.ui
 
+import com.mathnotes.solver.data.api.ARRAY_SPLIT
+
 /**
  * The line under the problem on Review that says where the capture was split into problem and
- * steps. [splitAt] is the backend's `split_at`: "=", a symbol ("⇒", "∴", "→"), a word ("so",
- * "is", "converges") or "line". Null when there was no split, so nothing is shown.
+ * steps. [splitAt] can come from Identify or from the app's array split. Returns null when there
+ * was no split.
  */
 fun splitCaption(splitAt: String): String? {
     val where = when {
         splitAt.isBlank() -> return null
         splitAt == "=" -> "at the = sign"
-        splitAt == "line" -> "at the line break"
+        splitAt == "line" || splitAt == ARRAY_SPLIT -> "at the line break"
         splitAt.any { it.isLetter() } -> "at \"$splitAt\""
         else -> "at the $splitAt"
     }

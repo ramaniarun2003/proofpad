@@ -92,8 +92,8 @@ private val TOPIC_OPTIONS = listOf("Integrate" to "integral", "Differentiate" to
 @Composable
 fun ReviewScreen(vm: SolverViewModel, onSolved: () -> Unit, onRetake: () -> Unit) {
     val state by vm.state.collectAsState()
-    val hasWork = remember(state.latex, state.userSteps, state.rawLatex) {
-        verificationExpressions(state.latex, state.userSteps, state.rawLatex).isNotEmpty()
+    val hasWork = remember(state.latex, state.userSteps, state.splitAt) {
+        verificationExpressions(state.latex, state.userSteps, state.splitAt).isNotEmpty()
     }
     LaunchedEffect(state.result) { if (state.result != null) onSolved() }
     // Restarted with nothing to restore (an old or unreadable saved state): go back to Capture.

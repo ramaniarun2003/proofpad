@@ -1,5 +1,7 @@
 package com.mathnotes.solver.data.api
 
+internal const val ARRAY_SPLIT = "array"
+
 private val array = Regex(
     """\\begin\s*\{array\}\s*(?:\[[tcb]\]\s*)?\{[^{}]*\}(.*)\\end\s*\{array\}""",
     RegexOption.DOT_MATCHES_ALL,
@@ -17,23 +19,27 @@ internal fun RecognizeResponse.withArraySteps(): RecognizeResponse {
     val rightSide = firstRow.verificationExpression()
     val given = firstRow.substring(0, firstEquals).trim().ifEmpty { rightSide }
     val identified = problemLatex.trim()
-    val problem = if (identified.isNotEmpty() && rightSide == identified) identified else given
-    val sameProblem = problem == identified
+    // Identify can normalize a series and extract a convergence claim written on the same row.
+    val inlineSeriesClaim = topicGuess == "series" && problemIndex == 0 && splitAt != "line" &&
+        firstRow.startsWith("\\sum") && identified.startsWith("\\sum") && steps.any(Claim::isClaim)
+    val sameProblem = identified.isNotEmpty() && (identified == given || identified == rightSide || inlineSeriesClaim)
+    val problem = if (sameProblem) identified else given
+    val topicMatches = sameProblem || (problemIndex == 0 && (identified.isEmpty() || identified.startsWith("$problem ")))
     return copy(
         problemLatex = problem,
         steps = rows,
-        splitAt = "line",
+        splitAt = ARRAY_SPLIT,
         splitUncertain = false,
         parseError = parseError.takeIf { sameProblem },
-        topicGuess = if (sameProblem) topicGuess else "unknown",
+        topicGuess = if (topicMatches) topicGuess else "unknown",
         problems = emptyList(),
         problemIndex = 0,
     )
 }
 
 /** Review shows the given as an array row, while verification checks the work that follows it. */
-internal fun verificationExpressions(problem: String, steps: List<String>, rawLatex: String): List<String> {
-    if (arrayBody(rawLatex) == null) {
+internal fun verificationExpressions(problem: String, steps: List<String>, splitAt: String): List<String> {
+    if (splitAt != ARRAY_SPLIT) {
         return steps.map { it.trim().removePrefix("=").trim() }.filter { it.isNotEmpty() }
     }
     val work = if (steps.firstOrNull()?.trim() == problem.trim()) {

@@ -26,11 +26,12 @@ class RecognizedArrayTest {
 
         assertEquals("""\frac{d}{d x} x""", result.problemLatex)
         assertEquals(listOf("""\frac{d}{d x} x""", "1"), result.steps)
-        assertEquals("line", result.splitAt)
+        assertEquals(ARRAY_SPLIT, result.splitAt)
         assertNull(result.parseError)
         assertEquals(emptyList<ProblemSplit>(), result.problems)
         assertEquals(latex, result.latex)
-        assertEquals(listOf("1"), verificationExpressions(result.problemLatex, result.steps, latex))
+        assertEquals(listOf("1"), verificationExpressions(result.problemLatex, result.steps, result.splitAt))
+        assertEquals("derivative", recognized.copy(parseError = null, topicGuess = "derivative").withArraySteps().topicGuess)
     }
 
     @Test fun explicit_row_breaks_keep_equations_on_their_own_rows() {
@@ -42,7 +43,7 @@ class RecognizedArrayTest {
         assertEquals(problem, result.problemLatex)
         assertEquals("derivative", result.topicGuess)
         assertEquals(listOf("$problem = 2x", """= 2\cdot x"""), result.steps)
-        assertEquals(listOf("2x", """2\cdot x"""), verificationExpressions(problem, result.steps, latex))
+        assertEquals(listOf("2x", """2\cdot x"""), verificationExpressions(problem, result.steps, result.splitAt))
     }
 
     @Test fun nested_environments_and_equals_in_groups_stay_intact() {
@@ -60,5 +61,20 @@ class RecognizedArrayTest {
         val recognized = response("""\begin{aligned}\int x\,dx &= \frac{x^2}{2} + C\end{aligned}""")
             .copy(problemLatex = """\int x\,dx""", steps = listOf("""\frac{x^2}{2} + C"""))
         assertSame(recognized, recognized.withArraySteps())
+    }
+
+    @Test fun a_series_claim_on_the_given_row_keeps_its_identified_problem() {
+        val row = """\sum \frac{1}{n^2} \Rightarrow \text{converges}"""
+        val problem = """\sum_{n=1}^{\infty} \frac{1}{n^2}"""
+        val result = response("""\begin{array}{l}$row\end{array}""").copy(
+            problemLatex = problem,
+            topicGuess = "series",
+            steps = listOf(Claim.CONVERGES),
+            splitAt = "⇒",
+        ).withArraySteps()
+
+        assertEquals(problem, result.problemLatex)
+        assertEquals(listOf(row), result.steps)
+        assertEquals(listOf(row), verificationExpressions(problem, result.steps, result.splitAt))
     }
 }
