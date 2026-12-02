@@ -50,6 +50,30 @@ def test_skipping_our_intermediate_steps_is_still_verified():
     assert "product rule" in res.steps[0].hint          # which rules the line folded together
 
 
+def test_integral_rules_are_labelled_when_constant_is_inside_integral():
+    res = check(r"\int x^2 \sin x\,dx", [
+        r"-x^2 \cos x + \int 2x \cos x\,dx",
+        r"-x^2 \cos x + 2\int x \cos x\,dx",
+        r"-x^2 \cos x + 2\left(x \sin x - \int \sin x\,dx\right)",
+        r"-x^2 \cos x + 2x \sin x + 2\cos x + C",
+    ])
+
+    assert res.verdict == "verified"
+    assert [step.rule for step in res.steps] == [
+        "integration by parts",
+        "linearity (constant multiple)",
+        "integration by parts",
+        "table: ∫ sin",
+    ]
+
+
+def test_u_substitution_is_labelled():
+    res = check(r"\int 2x \cos(x^2)\,dx", [r"\sin(x^2) + C"])
+
+    assert res.verdict == "verified"
+    assert res.steps[0].rule == "u-substitution"
+
+
 def test_wrong_sign():
     res = check(r"\frac{d}{dx}\cos(x)", [r"\sin x"])
     assert res.verdict == "mismatch" and res.mismatch_at == 0

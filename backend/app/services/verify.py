@@ -335,13 +335,26 @@ def _rebuild(e: sp.Basic) -> sp.Basic:
         return e
 
 
+def _normalize_integral_coefficients(expr: sp.Basic) -> sp.Basic:
+    """Put constant factors outside integrals so equivalent written states can match."""
+    replacements = {}
+    for integral in expr.atoms(sp.Integral):
+        variables = tuple(limit[0] for limit in integral.limits)
+        coefficient, integrand = integral.function.as_independent(*variables, as_Add=False)
+        if coefficient != 1:
+            replacements[integral] = coefficient * sp.Integral(integrand, *integral.limits)
+    return expr.xreplace(replacements) if replacements else expr
+
+
 def _same_form(a: sp.Basic, b: sp.Basic, const_wrt: sp.Symbol | None) -> bool:
     """
     Is `a` the same written state as `b` (not merely equivalent)? Compared after expanding, with
     operators left unevaluated; for antiderivatives a difference that is constant is ignored.
     """
     try:
-        diff = sp.expand(_rebuild(a)) - sp.expand(_rebuild(b))
+        a = _normalize_integral_coefficients(_rebuild(a))
+        b = _normalize_integral_coefficients(_rebuild(b))
+        diff = sp.expand(a) - sp.expand(b)
     except Exception:
         return False
     if diff == 0:
