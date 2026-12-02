@@ -78,17 +78,20 @@ def _usub_steps(expr: sp.Basic, node: sp.Integral, x: sp.Symbol, u: sp.Basic,
         isinstance(body, sp.Pow) and body.base == U and not body.exp.has(U)
     )
     if is_power:
-        primitive = sp.integrate(body, U)
+        is_log_rule = isinstance(body, sp.Pow) and body.base == U and body.exp == -1
+        primitive = sp.log(sp.Abs(U)) if is_log_rule else sp.integrate(body, U)
+        if is_log_rule:
+            replacement = coefficient * sp.log(sp.Abs(u))
         power_form = sp.Mul(coefficient, primitive.subs(U, u), evaluate=False)
         power_expr = expr.xreplace({node: power_form})
         coefficient_latex = sp.latex(coefficient)
         body_latex = sp.latex(body.subs(U, u_symbol))
         primitive_latex = sp.latex(primitive.subs(U, u_symbol))
         steps.append(StepRec(
-            rule="power rule",
+            rule="log rule" if is_log_rule else "power rule",
             before=rewritten_expr,
             after=power_expr,
-            note=(f"In $u$, apply the power rule: ${coefficient_latex}"
+            note=(f"In $u$, apply the {'logarithm' if is_log_rule else 'power'} rule: ${coefficient_latex}"
                   f"\\int {body_latex}\\,du = {coefficient_latex}\\cdot {primitive_latex}$."),
         ))
         if power_expr != expr.xreplace({node: replacement}):

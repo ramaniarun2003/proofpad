@@ -123,6 +123,27 @@ def test_exponential_u_substitution_shows_the_intermediate_power_rule():
     assert checked.verified, checked.details
 
 
+def test_logarithmic_u_substitution_uses_log_rule_and_absolute_value():
+    latex = r"\int \frac{3}{x\ln x}\,dx"
+    p = parse(latex)
+    topic, sol, result = run(latex)
+
+    assert topic == Topic.integral
+    assert result.verified, result.details
+    assert [step.rule for step in sol.steps][:2] == ["u-substitution", "log rule"]
+    assert "u =" in sol.steps[0].note and "du =" in sol.steps[0].note
+    assert "logarithm rule" in sol.steps[1].note
+    expected = 3 * sp.log(sp.Abs(sp.log(x)))
+    assert sp.simplify(sp.diff(sol.answer - expected, x)) == 0
+    assert sol.answer.has(sp.Abs)
+
+    checked = verify_latex_steps(
+        p, topic, [(step.rule, sol.format_latex(step.before), sol.format_latex(step.after))
+                   for step in sol.steps],
+    )
+    assert checked.verified, checked.details
+
+
 @pytest.mark.parametrize("latex, expected_rules, answer", [
     (r"\int 2x\cos(x^2)\,dx", ["u-substitution", "evaluate integral"], sp.sin(x**2)),
     (r"\int 2x e^{x^2}\,dx", ["u-substitution", "evaluate integral"], sp.exp(x**2)),

@@ -79,9 +79,16 @@ def equivalent(a: sp.Basic, b: sp.Basic, antiderivative_vars: tuple[sp.Symbol, .
     b = b.doit()
     if a == b and not a.has(sp.nan):
         return decided("identical form", True)
-    diff = a - b
     if antiderivative_vars:
-        diff = sp.diff(diff, *antiderivative_vars)
+        def drop_abs_from_log(expr: sp.Basic) -> sp.Basic:
+            return expr.replace(
+                lambda node: isinstance(node, sp.log) and isinstance(node.args[0], sp.Abs),
+                lambda node: sp.log(node.args[0].args[0]),
+            )
+
+        diff = sp.diff(drop_abs_from_log(a) - drop_abs_from_log(b), *antiderivative_vars)
+    else:
+        diff = a - b
     stages = (
         ("simplify", sp.simplify),
         ("expand", lambda e: sp.expand(e, trig=False)),
