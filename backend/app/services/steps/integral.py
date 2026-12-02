@@ -8,6 +8,7 @@ the fundamental theorem of calculus as a final step.
 from __future__ import annotations
 
 import sympy as sp
+from sympy.polys.polyerrors import PolynomialError
 
 from .base import Solution, StepRec
 
@@ -26,9 +27,58 @@ def _I(f: sp.Basic, x: sp.Symbol) -> sp.Basic:
     return sp.Integral(f, x)
 
 
+def _inverse_tangent_coefficient(f: sp.Basic, x: sp.Symbol) -> sp.Basic | None:
+    coefficient = sp.cancel(f * (x**2 + 1))
+    if not coefficient.has(x) and sp.cancel(f - coefficient / (x**2 + 1)) == 0:
+        return coefficient
+    return None
+
+
+def _polynomial_degree(expr: sp.Basic, x: sp.Symbol) -> int | None:
+    try:
+        return sp.degree(expr, x)
+    except PolynomialError:
+        return None
+
+
+def _try_atan_split(f: sp.Basic, x: sp.Symbol):
+    _, denominator = sp.fraction(sp.cancel(f))
+    degree = _polynomial_degree(denominator, x)
+    if degree is None or degree < 4 or degree % 2:
+        return None
+    n = degree // 2
+    if sp.cancel(denominator - (x**(2 * n) + 1)) != 0:
+        return None
+    first = 1 / (x**2 + 1)
+    second = x**(n - 1) / denominator
+    if sp.cancel(f - first - second) == 0:
+        return first, second
+    return None
+
+
+def _try_binomial_atan_usub(f: sp.Basic, x: sp.Symbol):
+    numerator, denominator = sp.fraction(sp.cancel(f))
+    degree = _polynomial_degree(denominator, x)
+    if degree is None or degree < 6 or degree % 2:
+        return None
+    n = degree // 2
+    if n % 2 == 0 or sp.cancel(denominator - (x**(2 * n) + 1)) != 0:
+        return None
+    coefficient = sp.cancel(numerator / x**(n - 1))
+    if coefficient.has(x) or sp.cancel(
+        f - coefficient * x**(n - 1) / denominator
+    ) != 0:
+        return None
+    U = sp.Dummy("u")
+    return x**n, coefficient / (n * (U**2 + 1)), U
+
+
 def _try_usub(f: sp.Basic, x: sp.Symbol):
     """Find g(u(x)) * u'(x) * c. Returns (u, integrand_in_U, U) or None."""
     U = sp.Dummy("u")
+    binomial_atan = _try_binomial_atan_usub(f, x)
+    if binomial_atan is not None:
+        return binomial_atan
     power_bases = []
     candidates = []
     denominator = f.as_numer_denom()[1]
@@ -76,12 +126,18 @@ def _usub_steps(expr: sp.Basic, node: sp.Integral, x: sp.Symbol, u: sp.Basic,
     rewritten_expr = expr.xreplace({node: rewritten_integral})
     u_symbol = sp.Symbol("u")
     g_in_u = g.subs(U, u_symbol)
+    atan_coefficient = _inverse_tangent_coefficient(g, U)
+    if atan_coefficient is None:
+        g_in_u_latex = sp.latex(g_in_u)
+    else:
+        coefficient_latex = "" if atan_coefficient == 1 else sp.latex(atan_coefficient)
+        g_in_u_latex = f"{coefficient_latex}\\frac{{1}}{{1+u^2}}"
     steps = [StepRec(
         rule="u-substitution",
         before=expr,
         after=rewritten_expr,
         note=(f"Let $u = {sp.latex(u)}$, so $du = {sp.latex(du_dx)}\\,dx$. "
-              f"The integral becomes ${sp.latex(g_in_u)}\\,du$."),
+              f"The integral becomes ${g_in_u_latex}\\,du$."),
     )]
 
     coefficient, body = g.as_independent(U, as_Add=False)
@@ -115,6 +171,17 @@ def _usub_steps(expr: sp.Basic, node: sp.Integral, x: sp.Symbol, u: sp.Basic,
             ))
             return steps, final_expr
         return steps, power_expr
+
+    if atan_coefficient is not None:
+        final_expr = expr.xreplace({node: atan_coefficient * sp.atan(u)})
+        steps.append(StepRec(
+            rule="inverse tangent rule",
+            before=rewritten_expr,
+            after=final_expr,
+            note=(f"In $u$, use $\\int \\frac{{1}}{{1+u^2}}\\,du = \\arctan(u)$ "
+                  f"with coefficient ${sp.latex(atan_coefficient)}$, then substitute back."),
+        ))
+        return steps, final_expr
 
     final_expr = expr.xreplace({node: replacement})
     steps.append(StepRec(
@@ -165,6 +232,14 @@ def _apply_rule(f: sp.Basic, x: sp.Symbol, depth: int) -> tuple[str, sp.Basic, s
         return ("u-substitution",
                 inner.subs(U, u),
                 f"let u = {sp.latex(u)}, du = {sp.latex(sp.diff(u, x))} d{x}; integrand becomes {sp.latex(g).replace(sp.latex(U), 'u')}")
+    atan_coefficient = _inverse_tangent_coefficient(f, x)
+    if atan_coefficient is not None:
+        return (
+            "inverse tangent rule",
+            atan_coefficient * sp.atan(x),
+            (f"use $\\int \\frac{{dx}}{{1+x^2}} = \\arctan(x)$ with coefficient "
+             f"${sp.latex(atan_coefficient)}$"),
+        )
     const, rest = f.as_independent(x)
     if const != 1:
         return "linearity (constant multiple)", const * _I(rest, x), f"pull out {sp.latex(const)}"
@@ -190,6 +265,14 @@ def _apply_rule(f: sp.Basic, x: sp.Symbol, depth: int) -> tuple[str, sp.Basic, s
                 f"u = {sp.latex(u)}, dv = {sp.latex(dv)} d{x}; ∫u dv = uv − ∫v du")
 
     if f.is_rational_function(x):
+        atan_split = _try_atan_split(f, x)
+        if atan_split is not None:
+            first, second = atan_split
+            return (
+                "algebraic decomposition",
+                _I(first, x) + _I(second, x),
+                f"rewrite ${sp.latex(f)} = {sp.latex(first)} + {sp.latex(second)}$",
+            )
         pf = sp.apart(f, x)
         if pf != f and isinstance(pf, sp.Add):
             return "partial fractions", _I(pf, x), "decompose the rational integrand"

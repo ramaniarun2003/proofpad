@@ -105,8 +105,15 @@ def test_higher_degree_rational_integral_uses_partial_fractions():
 
     assert topic == Topic.integral
     assert result.verified, result.details
-    assert sol.steps[0].rule == "partial fractions"
+    assert [step.rule for step in sol.steps] == [
+        "algebraic decomposition", "inverse tangent rule",
+        "u-substitution", "inverse tangent rule",
+    ]
+    assert "u = " in sol.steps[2].note and "du = " in sol.steps[2].note
+    assert "arctan" in sol.steps[3].note
     assert "integration by parts" not in {step.rule for step in sol.steps}
+    expected = sp.atan(x) + sp.atan(x**3) / 3
+    assert sp.simplify(sol.answer - expected) == 0
 
 
 def test_exponential_u_substitution_shows_the_intermediate_power_rule():
