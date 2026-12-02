@@ -54,6 +54,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -265,9 +266,13 @@ fun ReviewScreen(vm: SolverViewModel, onSolved: () -> Unit, onRetake: () -> Unit
                 }
 
                 NotepadLabel("What should I do with it?")
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     TOPIC_OPTIONS.forEach { (label, value) ->
-                        TopicPill(label, selected = state.topic == value, modifier = Modifier.weight(1f)) { vm.updateTopic(value) }
+                        TopicPill(label, selected = state.topic == value) { vm.updateTopic(value) }
                     }
                 }
 
@@ -438,7 +443,7 @@ private fun TopicPill(label: String, selected: Boolean, modifier: Modifier = Mod
         .background(if (selected) NotepadColors.Ink else Color.Transparent)
     val bordered = if (selected) base else base.border(1.5.dp, NotepadColors.Ink, RoundedCornerShape(999.dp))
     Box(
-        bordered.clickable(onClick = onClick).padding(vertical = 8.dp),
+        bordered.clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -446,6 +451,9 @@ private fun TopicPill(label: String, selected: Boolean, modifier: Modifier = Mod
             fontFamily = NotepadFonts.PatrickHand,
             fontSize = 16.sp,
             color = if (selected) NotepadColors.Paper else NotepadColors.Ink,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
