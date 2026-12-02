@@ -561,9 +561,13 @@ def verify_user_steps(p: Parsed, topic: Topic, user_steps: list[str]) -> UserCha
                 if skipped == 0:
                     rule = chain[j].rule
                 else:
-                    # The row is labelled by the first rule the line applies; the rest go in the note.
-                    names = ", ".join(s.rule for s in chain[pos + 1:j + 1][:5])
-                    rule = f"{chain[pos + 1].rule} (skipped {skipped} step{'s' if skipped != 1 else ''})"
+                    rules = [s.rule for s in chain[pos + 1:j + 1]]
+                    primary = next(
+                        (name for name in rules if name not in ("linearity (sum)", "linearity (constant multiple)")),
+                        rules[0],
+                    )
+                    rule = f"{primary} (skipped {skipped} step{'s' if skipped != 1 else ''})"
+                    names = ", ".join(rules[:5])
                     note = f"correct; this line does several rules at once: {names}"
                 pos = j
                 break
