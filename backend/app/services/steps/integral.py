@@ -148,7 +148,7 @@ def _try_by_parts(f: sp.Basic, x: sp.Symbol):
         return 5
 
     a, b = sorted(factors, key=rank)
-    if rank(a) == rank(b) or rank(a) == 5:
+    if rank(a) == rank(b) or rank(b) == 5:
         return None
     return a, b
 

@@ -100,6 +100,15 @@ def test_integrals_verified_with_expected_rule(latex, rule):
     assert rule in {s.rule for s in sol.steps}
 
 
+def test_higher_degree_rational_integral_uses_partial_fractions():
+    topic, sol, result = run(r"\int \frac{x^4+1}{x^6+1}\,dx")
+
+    assert topic == Topic.integral
+    assert result.verified, result.details
+    assert sol.steps[0].rule == "partial fractions"
+    assert "integration by parts" not in {step.rule for step in sol.steps}
+
+
 def test_exponential_u_substitution_shows_the_intermediate_power_rule():
     latex = r"\int e^x\left(1+2e^x\right)^4\,dx"
     p = parse(latex)
