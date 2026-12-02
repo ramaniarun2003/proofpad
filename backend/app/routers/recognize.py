@@ -31,6 +31,14 @@ async def recognize(
         raise HTTPException(413, f"image larger than {settings.MAX_IMAGE_BYTES} bytes")
     if not data:
         raise HTTPException(422, "empty image")
+    if not settings.STUB_RECOGNITION and not (settings.MATHPIX_APP_ID and settings.MATHPIX_APP_KEY):
+        raise HTTPException(
+            503,
+            detail={
+                "code": "MATHPIX_NOT_CONFIGURED",
+                "message": "Equation recognition is unavailable because Mathpix credentials are not configured.",
+            },
+        )
 
     session_id = str(uuid.uuid4())
     path = settings.STORAGE_DIR / f"{session_id}.jpg"

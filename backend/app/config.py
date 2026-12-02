@@ -15,11 +15,9 @@ class Settings:
     MATHPIX_URL: str = os.getenv("MATHPIX_URL", "https://api.mathpix.com/v3/text")
     MATHPIX_TIMEOUT_S: float = float(os.getenv("MATHPIX_TIMEOUT_S", "10"))
 
-    # When no Mathpix credentials are set, /recognize returns a fixed LaTeX
-    # string so the Android track can develop against the API before the key exists.
-    STUB_RECOGNITION: bool = os.getenv("STUB_RECOGNITION", "").lower() in ("1", "true") or not (
-        os.getenv("MATHPIX_APP_ID") and os.getenv("MATHPIX_APP_KEY")
-    )
+    # Stub recognition is opt-in. Without credentials and without this flag, /recognize reports
+    # that the service is not configured instead of returning a synthetic equation.
+    STUB_RECOGNITION: bool = os.getenv("STUB_RECOGNITION", "").lower() in ("1", "true")
     STUB_LATEX: str = os.getenv("STUB_LATEX", r"\frac{d}{dx} x^{2} \sin(x)")
 
     DATABASE_URL: str = os.getenv("DATABASE_URL", "sqlite:///./data/proofpad.db")

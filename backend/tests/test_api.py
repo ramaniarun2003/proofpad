@@ -28,6 +28,28 @@ def test_health(client):
     assert r.json()["stub_recognition"] is True
 
 
+@pytest.mark.parametrize("mode", ["formula", "page"])
+def test_recognize_requires_mathpix_credentials(client, monkeypatch, mode):
+    monkeypatch.setattr(settings, "STUB_RECOGNITION", False)
+    monkeypatch.setattr(settings, "MATHPIX_APP_ID", "")
+    monkeypatch.setattr(settings, "MATHPIX_APP_KEY", "")
+    form = {"device_id": "test"}
+    if mode == "page":
+        form["mode"] = mode
+
+    r = client.post(
+        "/recognize",
+        files={"image": ("page.jpg", io.BytesIO(b"\xff\xd8\xff" + b"\x00" * 100), "image/jpeg")},
+        data=form,
+    )
+
+    assert r.status_code == 503
+    assert r.json()["detail"] == {
+        "code": "MATHPIX_NOT_CONFIGURED",
+        "message": "Equation recognition is unavailable because Mathpix credentials are not configured.",
+    }
+
+
 def test_health_skips_mathpix_unless_requested(client, monkeypatch):
     monkeypatch.setattr(settings, "STUB_RECOGNITION", False)
     reachable = AsyncMock(return_value=True)
