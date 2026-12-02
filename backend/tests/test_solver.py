@@ -89,7 +89,7 @@ def test_sum_of_partial_derivatives_is_evaluated():
 @pytest.mark.parametrize("latex, rule", [
     (r"\int x e^{x} \, dx", "integration by parts"),
     (r"\int_{0}^{1} 2x\cos(x^2)\,dx", "u-substitution"),
-    (r"\int \frac{1}{x^2-1} dx", "partial fractions"),
+    (r"\int \frac{1}{x^2-1} dx", "linearity (sum)"),
     (r"\int \sin(x)\cos(x) dx", "u-substitution"),
     (r"\int x^2 \ln(x) dx", "integration by parts"),
 ])
@@ -100,20 +100,33 @@ def test_integrals_verified_with_expected_rule(latex, rule):
     assert rule in {s.rule for s in sol.steps}
 
 
-def test_higher_degree_rational_integral_uses_partial_fractions():
+def test_higher_degree_rational_integral_expands_matched_rule_tree():
     topic, sol, result = run(r"\int \frac{x^4+1}{x^6+1}\,dx")
 
     assert topic == Topic.integral
     assert result.verified, result.details
-    assert [step.rule for step in sol.steps] == [
-        "algebraic decomposition", "inverse tangent rule",
-        "u-substitution", "inverse tangent rule",
-    ]
-    assert "u = " in sol.steps[2].note and "du = " in sol.steps[2].note
-    assert "arctan" in sol.steps[3].note
-    assert "integration by parts" not in {step.rule for step in sol.steps}
+    rules = [step.rule for step in sol.steps]
+    assert rules[0] == "algebraic rewrite"
+    assert "linearity (sum)" in rules
+    assert "arctan rule" in rules
+    assert "algebraic decomposition" not in rules
+    assert all(left.after == right.before for left, right in zip(sol.steps, sol.steps[1:]))
     expected = sp.atan(x) + sp.atan(x**3) / 3
-    assert sp.simplify(sol.answer - expected) == 0
+    assert sp.simplify(sp.diff(sol.answer - expected, x)) == 0
+
+
+@pytest.mark.parametrize("latex, expected", [
+    (r"\int \sqrt{1+y^2}\,dy", (y * sp.sqrt(1 + y**2) + sp.asinh(y)) / 2),
+    (r"\int \sqrt{4+y^2}\,dy", y * sp.sqrt(4 + y**2) / 2 + 2 * sp.asinh(y / 2)),
+])
+def test_sqrt_quadratic_integral_uses_adaptive_manual_rule(latex, expected):
+    topic, sol, result = run(latex)
+
+    assert topic == Topic.integral
+    assert result.verified, result.details
+    assert [step.rule for step in sol.steps] == ["square root quadratic rule"]
+    assert "matched" in sol.steps[0].note
+    assert sp.simplify(sp.diff(sol.answer - expected, y)) == 0
 
 
 def test_exponential_u_substitution_shows_the_intermediate_power_rule():

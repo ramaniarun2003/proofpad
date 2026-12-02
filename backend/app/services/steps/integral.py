@@ -7,8 +7,17 @@ the fundamental theorem of calculus as a final step.
 """
 from __future__ import annotations
 
+import re
+
 import sympy as sp
-from sympy.polys.polyerrors import PolynomialError
+from sympy.integrals.manualintegrate import (
+    AddRule,
+    AlternativeRule,
+    ConstantTimesRule,
+    DontKnowRule,
+    RewriteRule,
+    integral_steps,
+)
 
 from .base import Solution, StepRec
 
@@ -27,6 +36,108 @@ def _I(f: sp.Basic, x: sp.Symbol) -> sp.Basic:
     return sp.Integral(f, x)
 
 
+def _manual_rule(f: sp.Basic, x: sp.Symbol):
+    rule = integral_steps(f, x)
+    if rule is None or isinstance(rule, DontKnowRule):
+        return None
+    return rule
+
+
+def _manual_rule_label(rule) -> str:
+    name = type(rule).__name__
+    if name.endswith("Rule"):
+        name = name[:-4]
+    label = re.sub(r"(?<!^)(?=[A-Z])", " ", name).lower().replace("sqrt", "square root")
+    return {
+        "u": "u-substitution",
+        "parts": "integration by parts",
+    }.get(label, f"{label} rule")
+
+
+def _manual_rule_steps(
+    expr: sp.Basic, node: sp.Integral, rule,
+) -> tuple[list[StepRec], sp.Basic]:
+    steps: list[StepRec] = []
+    current = expr
+
+    def apply(target: sp.Integral, replacement: sp.Basic, label: str, note: str) -> bool:
+        nonlocal current
+        if not current.has(target):
+            return False
+        updated = current.xreplace({target: replacement})
+        if updated == current:
+            return False
+        steps.append(StepRec(rule=label, before=current, after=updated, note=note))
+        current = updated
+        return True
+
+    def visit(current_rule, target: sp.Integral) -> None:
+        if isinstance(current_rule, AlternativeRule):
+            def unresolved_integrals(alternative) -> int:
+                result = alternative.eval()
+                return sum(isinstance(part, sp.Integral)
+                           for part in sp.preorder_traversal(result))
+
+            selected = min(current_rule.alternatives, key=unresolved_integrals)
+            visit(selected, target)
+            return
+
+        if isinstance(current_rule, DontKnowRule):
+            return
+
+        variable = current_rule.variable
+        if isinstance(current_rule, RewriteRule):
+            rewritten = sp.Integral(current_rule.rewritten, variable)
+            if apply(
+                target,
+                rewritten,
+                "algebraic rewrite",
+                f"Rewrite the integrand as ${sp.latex(current_rule.rewritten)}$.",
+            ):
+                visit(current_rule.substep, rewritten)
+            return
+
+        if isinstance(current_rule, AddRule):
+            terms = [
+                sp.Integral(substep.integrand, substep.variable)
+                for substep in current_rule.substeps
+            ]
+            if apply(
+                target,
+                sp.Add(*terms),
+                "linearity (sum)",
+                "Split the integral into a sum of integrals.",
+            ):
+                for substep, term in zip(current_rule.substeps, terms):
+                    visit(substep, term)
+            return
+
+        if isinstance(current_rule, ConstantTimesRule):
+            child = sp.Integral(current_rule.other, variable)
+            if apply(
+                target,
+                current_rule.constant * child,
+                "linearity (constant multiple)",
+                f"Pull out the constant ${sp.latex(current_rule.constant)}$.",
+            ):
+                visit(current_rule.substep, child)
+            return
+
+        result = current_rule.eval()
+        if not isinstance(result, sp.Basic) or result.has(sp.Integral):
+            return
+        label = _manual_rule_label(current_rule)
+        apply(
+            target,
+            result,
+            label,
+            f"Apply the matched {label} for this integrand form.",
+        )
+
+    visit(rule, node)
+    return steps, current
+
+
 def _inverse_tangent_coefficient(f: sp.Basic, x: sp.Symbol) -> sp.Basic | None:
     coefficient = sp.cancel(f * (x**2 + 1))
     if not coefficient.has(x) and sp.cancel(f - coefficient / (x**2 + 1)) == 0:
@@ -34,51 +145,9 @@ def _inverse_tangent_coefficient(f: sp.Basic, x: sp.Symbol) -> sp.Basic | None:
     return None
 
 
-def _polynomial_degree(expr: sp.Basic, x: sp.Symbol) -> int | None:
-    try:
-        return sp.degree(expr, x)
-    except PolynomialError:
-        return None
-
-
-def _try_atan_split(f: sp.Basic, x: sp.Symbol):
-    _, denominator = sp.fraction(sp.cancel(f))
-    degree = _polynomial_degree(denominator, x)
-    if degree is None or degree < 4 or degree % 2:
-        return None
-    n = degree // 2
-    if sp.cancel(denominator - (x**(2 * n) + 1)) != 0:
-        return None
-    first = 1 / (x**2 + 1)
-    second = x**(n - 1) / denominator
-    if sp.cancel(f - first - second) == 0:
-        return first, second
-    return None
-
-
-def _try_binomial_atan_usub(f: sp.Basic, x: sp.Symbol):
-    numerator, denominator = sp.fraction(sp.cancel(f))
-    degree = _polynomial_degree(denominator, x)
-    if degree is None or degree < 6 or degree % 2:
-        return None
-    n = degree // 2
-    if n % 2 == 0 or sp.cancel(denominator - (x**(2 * n) + 1)) != 0:
-        return None
-    coefficient = sp.cancel(numerator / x**(n - 1))
-    if coefficient.has(x) or sp.cancel(
-        f - coefficient * x**(n - 1) / denominator
-    ) != 0:
-        return None
-    U = sp.Dummy("u")
-    return x**n, coefficient / (n * (U**2 + 1)), U
-
-
 def _try_usub(f: sp.Basic, x: sp.Symbol):
     """Find g(u(x)) * u'(x) * c. Returns (u, integrand_in_U, U) or None."""
     U = sp.Dummy("u")
-    binomial_atan = _try_binomial_atan_usub(f, x)
-    if binomial_atan is not None:
-        return binomial_atan
     power_bases = []
     candidates = []
     denominator = f.as_numer_denom()[1]
@@ -264,20 +333,7 @@ def _apply_rule(f: sp.Basic, x: sp.Symbol, depth: int) -> tuple[str, sp.Basic, s
                 u * v - _I(v * du, x),
                 f"u = {sp.latex(u)}, dv = {sp.latex(dv)} d{x}; ∫u dv = uv − ∫v du")
 
-    if f.is_rational_function(x):
-        atan_split = _try_atan_split(f, x)
-        if atan_split is not None:
-            first, second = atan_split
-            return (
-                "algebraic decomposition",
-                _I(first, x) + _I(second, x),
-                f"rewrite ${sp.latex(f)} = {sp.latex(first)} + {sp.latex(second)}$",
-            )
-        pf = sp.apart(f, x)
-        if pf != f and isinstance(pf, sp.Add):
-            return "partial fractions", _I(pf, x), "decompose the rational integrand"
-
-    return "computer algebra system", sp.integrate(f, x), "no hand rule matched; SymPy computed this integral"
+    return "unmatched integral", _I(f, x), "no hand rule matched"
 
 
 def generate(inner: sp.Basic, x: sp.Symbol, limits: tuple | None = None) -> Solution:
@@ -289,6 +345,28 @@ def generate(inner: sp.Basic, x: sp.Symbol, limits: tuple | None = None) -> Solu
         if node is None:
             break
         rule, replacement, note = _apply_rule(node.function, x, depth)
+        if rule == "unmatched integral":
+            manual = _manual_rule(node.function, x)
+            if manual is not None:
+                manual_steps, manual_expr = _manual_rule_steps(expr, node, manual)
+                if manual_steps:
+                    sol.steps.extend(manual_steps)
+                    expr = manual_expr
+                    continue
+            if node.function.is_rational_function(x):
+                partial_fractions = sp.apart(node.function, x)
+                if partial_fractions != node.function and isinstance(partial_fractions, sp.Add):
+                    rule = "partial fractions"
+                    replacement = _I(partial_fractions, x)
+                    note = "decompose the rational integrand"
+                else:
+                    rule = "computer algebra system"
+                    replacement = sp.integrate(node.function, x)
+                    note = "no hand rule matched; SymPy computed this integral"
+            else:
+                rule = "computer algebra system"
+                replacement = sp.integrate(node.function, x)
+                note = "no hand rule matched; SymPy computed this integral"
         if rule == "u-substitution":
             sub = _try_usub(node.function, x)
             if sub is not None:
