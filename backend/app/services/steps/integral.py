@@ -29,23 +29,87 @@ def _I(f: sp.Basic, x: sp.Symbol) -> sp.Basic:
 def _try_usub(f: sp.Basic, x: sp.Symbol):
     """Find g(u(x)) * u'(x) * c. Returns (u, integrand_in_U, U) or None."""
     U = sp.Dummy("u")
+    power_bases = []
     candidates = []
-    for node in sp.preorder_traversal(f):
+    denominator = f.as_numer_denom()[1]
+    candidate_expr = f if denominator.has(x) else sp.factor(f)
+    for node in sp.preorder_traversal(candidate_expr):
         if isinstance(node, sp.Function) and node.args and node.args[0].has(x):
             if node.args[0] != x:
                 candidates.append(node.args[0])   # inner argument, e.g. x^2 in cos(x^2)
             candidates.append(node)               # the function itself, e.g. sin(x) in sin(x)cos(x)
         elif isinstance(node, sp.Pow) and node.base != x and node.base.has(x) and not node.exp.has(x):
-            candidates.append(node.base)
-    for u in candidates:
+            power_bases.append(node.base)
+    negative_candidate = None
+    for u in power_bases + candidates:
         du = sp.diff(u, x)
         if du == 0:
             continue
-        ratio = sp.simplify(f / du)
+        ratio = sp.factor(sp.cancel(f / du))
         g = ratio.subs(u, U)
         if not g.has(x) and g.has(U):
-            return u, g, U
-    return None
+            result = (u, g, U)
+            if not g.could_extract_minus_sign():
+                return result
+            if negative_candidate is None:
+                negative_candidate = result
+    return negative_candidate
+
+
+def _usub_steps(expr: sp.Basic, node: sp.Integral, x: sp.Symbol, u: sp.Basic,
+                g: sp.Basic, U: sp.Symbol, replacement: sp.Basic) -> tuple[list[StepRec], sp.Basic]:
+    """Expand a substitution into equivalent x-expressions with the u-work in each note."""
+    du_dx = sp.diff(u, x)
+    rewritten_integrand = sp.Mul(g.subs(U, u), du_dx, evaluate=False)
+    rewritten_integral = sp.Integral(rewritten_integrand, x)
+    rewritten_expr = expr.xreplace({node: rewritten_integral})
+    u_symbol = sp.Symbol("u")
+    g_in_u = g.subs(U, u_symbol)
+    steps = [StepRec(
+        rule="u-substitution",
+        before=expr,
+        after=rewritten_expr,
+        note=(f"Let $u = {sp.latex(u)}$, so $du = {sp.latex(du_dx)}\\,dx$. "
+              f"The integral becomes ${sp.latex(g_in_u)}\\,du$."),
+    )]
+
+    coefficient, body = g.as_independent(U, as_Add=False)
+    is_power = body == U or (
+        isinstance(body, sp.Pow) and body.base == U and not body.exp.has(U)
+    )
+    if is_power:
+        primitive = sp.integrate(body, U)
+        power_form = sp.Mul(coefficient, primitive.subs(U, u), evaluate=False)
+        power_expr = expr.xreplace({node: power_form})
+        coefficient_latex = sp.latex(coefficient)
+        body_latex = sp.latex(body.subs(U, u_symbol))
+        primitive_latex = sp.latex(primitive.subs(U, u_symbol))
+        steps.append(StepRec(
+            rule="power rule",
+            before=rewritten_expr,
+            after=power_expr,
+            note=(f"In $u$, apply the power rule: ${coefficient_latex}"
+                  f"\\int {body_latex}\\,du = {coefficient_latex}\\cdot {primitive_latex}$."),
+        ))
+        if power_expr != expr.xreplace({node: replacement}):
+            final_expr = expr.xreplace({node: replacement})
+            steps.append(StepRec(
+                rule="simplify",
+                before=power_expr,
+                after=final_expr,
+                note="substitute back for $u$ and simplify the coefficient",
+            ))
+            return steps, final_expr
+        return steps, power_expr
+
+    final_expr = expr.xreplace({node: replacement})
+    steps.append(StepRec(
+        rule="evaluate integral",
+        before=rewritten_expr,
+        after=final_expr,
+        note=f"Integrate ${sp.latex(g_in_u)}\\,du$ and substitute back for $u$.",
+    ))
+    return steps, final_expr
 
 
 def _try_by_parts(f: sp.Basic, x: sp.Symbol):
@@ -80,6 +144,13 @@ def _apply_rule(f: sp.Basic, x: sp.Symbol, depth: int) -> tuple[str, sp.Basic, s
         return "constant rule", f * x, f"∫ c d{x} = c{x}"
     if isinstance(f, sp.Add):
         return "linearity (sum)", sp.Add(*[_I(t, x) for t in f.args]), "integrate each term"
+    sub = _try_usub(f, x)
+    if sub is not None:
+        u, g, U = sub
+        inner = sp.integrate(g, U)
+        return ("u-substitution",
+                inner.subs(U, u),
+                f"let u = {sp.latex(u)}, du = {sp.latex(sp.diff(u, x))} d{x}; integrand becomes {sp.latex(g).replace(sp.latex(U), 'u')}")
     const, rest = f.as_independent(x)
     if const != 1:
         return "linearity (constant multiple)", const * _I(rest, x), f"pull out {sp.latex(const)}"
@@ -94,14 +165,6 @@ def _apply_rule(f: sp.Basic, x: sp.Symbol, depth: int) -> tuple[str, sp.Basic, s
         return f"table: ∫ {f.func.__name__}", sp.integrate(f, x), "standard antiderivative"
     if isinstance(f, sp.exp) and f.args[0] == x:
         return "table: ∫ e^x", f, "∫ e^x dx = e^x"
-
-    sub = _try_usub(f, x)
-    if sub is not None:
-        u, g, U = sub
-        inner = sp.integrate(g, U)
-        return ("u-substitution",
-                inner.subs(U, u),
-                f"let u = {sp.latex(u)}, du = {sp.latex(sp.diff(u, x))} d{x}; integrand becomes {sp.latex(g).replace(sp.latex(U), 'u')}")
 
     parts = _try_by_parts(f, x) if depth < 3 else None
     if parts is not None:
@@ -129,6 +192,13 @@ def generate(inner: sp.Basic, x: sp.Symbol, limits: tuple | None = None) -> Solu
         if node is None:
             break
         rule, replacement, note = _apply_rule(node.function, x, depth)
+        if rule == "u-substitution":
+            sub = _try_usub(node.function, x)
+            if sub is not None:
+                u, g, U = sub
+                steps, expr = _usub_steps(expr, node, x, u, g, U, replacement)
+                sol.steps.extend(steps)
+                continue
         if rule == "integration by parts":
             depth += 1
         new_expr = expr.xreplace({node: replacement})

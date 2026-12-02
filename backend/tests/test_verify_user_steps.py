@@ -72,7 +72,7 @@ def test_u_substitution_is_labelled():
 
     assert res.verdict == "verified"
     assert res.steps[0].rule == "u-substitution (skipped 1 step)"
-    assert "linearity (constant multiple), u-substitution" in res.steps[0].hint
+    assert "u-substitution, evaluate integral" in res.steps[0].hint
 
 
 @pytest.mark.parametrize("problem, step, rule", [

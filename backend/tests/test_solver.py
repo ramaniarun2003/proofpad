@@ -100,6 +100,56 @@ def test_integrals_verified_with_expected_rule(latex, rule):
     assert rule in {s.rule for s in sol.steps}
 
 
+def test_exponential_u_substitution_shows_the_intermediate_power_rule():
+    latex = r"\int e^x\left(1+2e^x\right)^4\,dx"
+    p = parse(latex)
+    topic, sol, result = run(latex)
+
+    assert topic == Topic.integral
+    assert result.verified, result.details
+    assert [step.rule for step in sol.steps] == ["u-substitution", "power rule", "simplify"]
+    assert "u =" in sol.steps[0].note and "du =" in sol.steps[0].note
+    assert "power rule" in sol.steps[1].note
+    assert sp.simplify(sol.answer - (1 + 2 * sp.exp(x))**5 / 10) == 0
+    assert all(
+        sp.simplify(sp.diff(step.after.doit() - sp.integrate(p.inner, x), x)) == 0
+        for step in sol.steps
+    )
+
+    checked = verify_latex_steps(
+        p, topic, [(step.rule, sol.format_latex(step.before), sol.format_latex(step.after))
+                   for step in sol.steps],
+    )
+    assert checked.verified, checked.details
+
+
+@pytest.mark.parametrize("latex, expected_rules, answer", [
+    (r"\int 2x\cos(x^2)\,dx", ["u-substitution", "evaluate integral"], sp.sin(x**2)),
+    (r"\int 2x e^{x^2}\,dx", ["u-substitution", "evaluate integral"], sp.exp(x**2)),
+    (r"\int \sin x\cos x\,dx", ["u-substitution", "power rule", "simplify"], sp.sin(x)**2 / 2),
+    (r"\int 2x(x^2+1)^3\,dx", ["u-substitution", "power rule", "simplify"],
+     (x**2 + 1)**4 / 4),
+])
+def test_u_substitution_step_sequences_are_explanatory_and_verified(latex, expected_rules, answer):
+    p = parse(latex)
+    topic, sol, result = run(latex)
+
+    assert topic == Topic.integral
+    assert result.verified, result.details
+    assert [step.rule for step in sol.steps] == expected_rules
+    assert "u =" in sol.steps[0].note and "du =" in sol.steps[0].note
+    assert sp.simplify(sp.diff(sol.answer - answer, x)) == 0
+    assert all(sp.simplify(sp.diff(step.after.doit() - sp.integrate(p.inner, x), x)) == 0
+               for step in sol.steps)
+    assert all(left.after == right.before for left, right in zip(sol.steps, sol.steps[1:]))
+
+    checked = verify_latex_steps(
+        p, topic, [(step.rule, sol.format_latex(step.before), sol.format_latex(step.after))
+                   for step in sol.steps],
+    )
+    assert checked.verified, checked.details
+
+
 def test_definite_integral_value():
     _, sol, _ = run(r"\int_{0}^{1} 2x\cos(x^2)\,dx")
     assert sp.simplify(sol.answer - sp.sin(1)) == 0

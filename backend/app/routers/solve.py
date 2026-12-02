@@ -63,7 +63,9 @@ def solve(req: SolveRequest, db: Session = Depends(get_db)):
             mismatch_at=out["mismatch_at"])
     db.commit()
 
-    return SolveResponse(session_id=row.id, **out)
+    response = SolveResponse(session_id=row.id, **out)
+    logger.info("solve response: %s", response.model_dump(mode="json"))
+    return response
 
 
 @router.post("/verify", response_model=VerifyResponse)
