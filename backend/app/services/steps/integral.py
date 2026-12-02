@@ -41,19 +41,30 @@ def _try_usub(f: sp.Basic, x: sp.Symbol):
         elif isinstance(node, sp.Pow) and node.base != x and node.base.has(x) and not node.exp.has(x):
             power_bases.append(node.base)
     negative_candidate = None
+    fallback_candidate = None
+    seen_candidates = []
     for u in power_bases + candidates:
+        if u in seen_candidates:
+            continue
+        seen_candidates.append(u)
         du = sp.diff(u, x)
         if du == 0:
             continue
-        ratio = sp.factor(sp.cancel(f / du))
-        g = ratio.subs(u, U)
+        ratio = sp.factor(f / du)
+        g = ratio.subs(sp.factor(u), U)
         if not g.has(x) and g.has(U):
             result = (u, g, U)
-            if not g.could_extract_minus_sign():
+            _, body = g.as_independent(U, as_Add=False)
+            is_power = body == U or (
+                isinstance(body, sp.Pow) and body.base == U and not body.exp.has(U)
+            )
+            if is_power and not g.could_extract_minus_sign():
                 return result
-            if negative_candidate is None:
+            if is_power and negative_candidate is None:
                 negative_candidate = result
-    return negative_candidate
+            elif fallback_candidate is None:
+                fallback_candidate = result
+    return negative_candidate or fallback_candidate
 
 
 def _usub_steps(expr: sp.Basic, node: sp.Integral, x: sp.Symbol, u: sp.Basic,
@@ -208,7 +219,12 @@ def generate(inner: sp.Basic, x: sp.Symbol, limits: tuple | None = None) -> Solu
         sol.steps.append(StepRec(rule=rule, before=expr, after=new_expr, note=note))
         expr = new_expr
     final = sp.simplify(expr)
-    if final != expr:
+    already_simplified = (
+        bool(sol.steps)
+        and sol.steps[-1].rule == "simplify"
+        and sp.simplify(final - sol.steps[-1].after) == 0
+    )
+    if final != expr and not already_simplified:
         sol.steps.append(StepRec(rule="simplify", before=expr, after=final, note="simplify the antiderivative"))
     if limits is not None:
         a, b = limits

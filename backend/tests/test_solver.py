@@ -144,12 +144,22 @@ def test_logarithmic_u_substitution_uses_log_rule_and_absolute_value():
     assert checked.verified, checked.details
 
 
+def test_square_root_u_substitution_keeps_the_factored_antiderivative():
+    latex = r"\int \frac{(\sqrt{x}+1)^3}{2\sqrt{x}}\,dx"
+    _, sol, result = run(latex)
+
+    assert result.verified, result.details
+    assert sp.simplify(sol.answer - (sp.sqrt(x) + 1)**4 / 4) == 0
+
+
 @pytest.mark.parametrize("latex, expected_rules, answer", [
     (r"\int 2x\cos(x^2)\,dx", ["u-substitution", "evaluate integral"], sp.sin(x**2)),
     (r"\int 2x e^{x^2}\,dx", ["u-substitution", "evaluate integral"], sp.exp(x**2)),
     (r"\int \sin x\cos x\,dx", ["u-substitution", "power rule", "simplify"], sp.sin(x)**2 / 2),
     (r"\int 2x(x^2+1)^3\,dx", ["u-substitution", "power rule", "simplify"],
      (x**2 + 1)**4 / 4),
+    (r"\int \frac{(\sqrt{x}+1)^3}{2\sqrt{x}}\,dx",
+     ["u-substitution", "power rule", "simplify"], (sp.sqrt(x) + 1)**4 / 4),
 ])
 def test_u_substitution_step_sequences_are_explanatory_and_verified(latex, expected_rules, answer):
     p = parse(latex)
