@@ -50,6 +50,67 @@ def test_skipping_our_intermediate_steps_is_still_verified():
     assert "product rule" in res.steps[0].hint          # which rules the line folded together
 
 
+def test_integral_rules_are_labelled_when_constant_is_inside_integral():
+    res = check(r"\int x^2 \sin x\,dx", [
+        r"-x^2 \cos x + \int 2x \cos x\,dx",
+        r"-x^2 \cos x + 2\int x \cos x\,dx",
+        r"-x^2 \cos x + 2\left(x \sin x - \int \sin x\,dx\right)",
+        r"-x^2 \cos x + 2x \sin x + 2\cos x + C",
+    ])
+
+    assert res.verdict == "verified"
+    assert [step.rule for step in res.steps] == [
+        "integration by parts",
+        "linearity (constant multiple)",
+        "integration by parts",
+        "table: ∫ sin",
+    ]
+
+
+def test_u_substitution_is_labelled():
+    res = check(r"\int 2x \cos(x^2)\,dx", [r"\sin(x^2) + C"])
+
+    assert res.verdict == "verified"
+    assert res.steps[0].rule == "u-substitution (skipped 1 step)"
+    assert "u-substitution, evaluate integral" in res.steps[0].hint
+
+
+@pytest.mark.parametrize("problem, step, rule", [
+    (r"\int 5\,dx", r"5x + C", "constant rule"),
+    (r"\int x^3\,dx", r"\frac{x^4}{4} + C", "power rule"),
+    (r"\int \sin x\,dx", r"-\cos x + C", "table: ∫ sin"),
+    (r"\int \cos x\,dx", r"\sin x + C", "table: ∫ cos"),
+    (r"\int e^x\,dx", r"e^x + C", "table: ∫ exp"),
+    (r"\int x\cos x\,dx", r"x\sin x - \int \sin x\,dx", "integration by parts"),
+    (r"\int 2x e^{x^2}\,dx", r"e^{x^2} + C", "u-substitution (skipped 1 step)"),
+])
+def test_common_integral_methods_are_labelled(problem, step, rule):
+    res = check(problem, [step])
+
+    assert res.steps[0].status == "ok"
+    assert res.steps[0].rule == rule
+
+
+@pytest.mark.parametrize("problem, step, rule", [
+    (r"\int (x^2 + x)\,dx", r"\int x^2\,dx + \int x\,dx", "linearity (sum)"),
+    (r"\int 3x^2\,dx", r"3\int x^2\,dx", "linearity (constant multiple)"),
+])
+def test_correct_intermediate_integral_forms_get_their_rule_label(problem, step, rule):
+    res = check(problem, [step])
+
+    assert res.verdict == "incomplete"
+    assert res.steps[0].status == "ok"
+    assert res.steps[0].rule == rule
+
+
+def test_skipped_integral_rules_name_the_first_rule_and_the_skipped_rule():
+    res = check(r"\int 3x^2\,dx", [r"x^3 + C"])
+
+    assert res.verdict == "verified"
+    assert res.steps[0].rule == "power rule (skipped 1 step)"
+    assert "linearity (constant multiple), power rule" in res.steps[0].hint
+
+
 def test_wrong_sign():
     res = check(r"\frac{d}{dx}\cos(x)", [r"\sin x"])
     assert res.verdict == "mismatch" and res.mismatch_at == 0
@@ -129,6 +190,29 @@ def test_verify_api_student_chain_response_shape():
                                       "chain rule with sin, constant multiple, identity"}]
     assert body["expected_final"] == r"3 \cos{\left(3 x \right)}"
     assert body["user_final_equals_expected"] is True
+
+
+def test_verify_api_returns_method_labels_for_integral_steps():
+    r = _post({
+        "problem_latex": r"\int x^2 \sin x\,dx",
+        "user_steps": [
+            r"-x^2 \cos x + \int 2x \cos x\,dx",
+            r"-x^2 \cos x + 2\int x \cos x\,dx",
+            r"-x^2 \cos x + 2\left(x \sin x - \int \sin x\,dx\right)",
+            r"-x^2 \cos x + 2x \sin x + 2\cos x + C",
+        ],
+    })
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["verdict"] == "verified"
+    assert [step["rule"] for step in body["steps"]] == [
+        "integration by parts",
+        "linearity (constant multiple)",
+        "integration by parts",
+        "table: ∫ sin",
+    ]
+    assert all(step["status"] == "ok" for step in body["steps"])
 
 
 def test_verify_api_mismatch_and_incomplete():

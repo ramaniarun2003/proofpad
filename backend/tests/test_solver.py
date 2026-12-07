@@ -89,7 +89,7 @@ def test_sum_of_partial_derivatives_is_evaluated():
 @pytest.mark.parametrize("latex, rule", [
     (r"\int x e^{x} \, dx", "integration by parts"),
     (r"\int_{0}^{1} 2x\cos(x^2)\,dx", "u-substitution"),
-    (r"\int \frac{1}{x^2-1} dx", "partial fractions"),
+    (r"\int \frac{1}{x^2-1} dx", "linearity (sum)"),
     (r"\int \sin(x)\cos(x) dx", "u-substitution"),
     (r"\int x^2 \ln(x) dx", "integration by parts"),
 ])
@@ -98,6 +98,116 @@ def test_integrals_verified_with_expected_rule(latex, rule):
     assert t == Topic.integral
     assert v.verified and v.mismatch_at is None, v.details
     assert rule in {s.rule for s in sol.steps}
+
+
+def test_higher_degree_rational_integral_expands_matched_rule_tree():
+    topic, sol, result = run(r"\int \frac{x^4+1}{x^6+1}\,dx")
+
+    assert topic == Topic.integral
+    assert result.verified, result.details
+    rules = [step.rule for step in sol.steps]
+    assert rules[0] == "algebraic rewrite"
+    assert "linearity (sum)" in rules
+    assert "arctan rule" in rules
+    assert "algebraic decomposition" not in rules
+    assert all(left.after == right.before for left, right in zip(sol.steps, sol.steps[1:]))
+    expected = sp.atan(x) + sp.atan(x**3) / 3
+    assert sp.simplify(sp.diff(sol.answer - expected, x)) == 0
+
+
+@pytest.mark.parametrize("latex, expected", [
+    (r"\int \sqrt{1+y^2}\,dy", (y * sp.sqrt(1 + y**2) + sp.asinh(y)) / 2),
+    (r"\int \sqrt{4+y^2}\,dy", y * sp.sqrt(4 + y**2) / 2 + 2 * sp.asinh(y / 2)),
+])
+def test_sqrt_quadratic_integral_uses_adaptive_manual_rule(latex, expected):
+    topic, sol, result = run(latex)
+
+    assert topic == Topic.integral
+    assert result.verified, result.details
+    assert [step.rule for step in sol.steps] == ["square root quadratic rule"]
+    assert "matched" in sol.steps[0].note
+    assert sp.simplify(sp.diff(sol.answer - expected, y)) == 0
+
+
+def test_exponential_u_substitution_shows_the_intermediate_power_rule():
+    latex = r"\int e^x\left(1+2e^x\right)^4\,dx"
+    p = parse(latex)
+    topic, sol, result = run(latex)
+
+    assert topic == Topic.integral
+    assert result.verified, result.details
+    assert [step.rule for step in sol.steps] == ["u-substitution", "power rule", "simplify"]
+    assert "u =" in sol.steps[0].note and "du =" in sol.steps[0].note
+    assert "power rule" in sol.steps[1].note
+    assert sp.simplify(sol.answer - (1 + 2 * sp.exp(x))**5 / 10) == 0
+    assert all(
+        sp.simplify(sp.diff(step.after.doit() - sp.integrate(p.inner, x), x)) == 0
+        for step in sol.steps
+    )
+
+    checked = verify_latex_steps(
+        p, topic, [(step.rule, sol.format_latex(step.before), sol.format_latex(step.after))
+                   for step in sol.steps],
+    )
+    assert checked.verified, checked.details
+
+
+def test_logarithmic_u_substitution_uses_log_rule_and_absolute_value():
+    latex = r"\int \frac{3}{x\ln x}\,dx"
+    p = parse(latex)
+    topic, sol, result = run(latex)
+
+    assert topic == Topic.integral
+    assert result.verified, result.details
+    assert [step.rule for step in sol.steps][:2] == ["u-substitution", "log rule"]
+    assert "u =" in sol.steps[0].note and "du =" in sol.steps[0].note
+    assert "logarithm rule" in sol.steps[1].note
+    expected = 3 * sp.log(sp.Abs(sp.log(x)))
+    assert sp.simplify(sp.diff(sol.answer - expected, x)) == 0
+    assert sol.answer.has(sp.Abs)
+
+    checked = verify_latex_steps(
+        p, topic, [(step.rule, sol.format_latex(step.before), sol.format_latex(step.after))
+                   for step in sol.steps],
+    )
+    assert checked.verified, checked.details
+
+
+def test_square_root_u_substitution_keeps_the_factored_antiderivative():
+    latex = r"\int \frac{(\sqrt{x}+1)^3}{2\sqrt{x}}\,dx"
+    _, sol, result = run(latex)
+
+    assert result.verified, result.details
+    assert sp.simplify(sol.answer - (sp.sqrt(x) + 1)**4 / 4) == 0
+
+
+@pytest.mark.parametrize("latex, expected_rules, answer", [
+    (r"\int 2x\cos(x^2)\,dx", ["u-substitution", "evaluate integral"], sp.sin(x**2)),
+    (r"\int 2x e^{x^2}\,dx", ["u-substitution", "evaluate integral"], sp.exp(x**2)),
+    (r"\int \sin x\cos x\,dx", ["u-substitution", "power rule", "simplify"], sp.sin(x)**2 / 2),
+    (r"\int 2x(x^2+1)^3\,dx", ["u-substitution", "power rule", "simplify"],
+     (x**2 + 1)**4 / 4),
+    (r"\int \frac{(\sqrt{x}+1)^3}{2\sqrt{x}}\,dx",
+     ["u-substitution", "power rule", "simplify"], (sp.sqrt(x) + 1)**4 / 4),
+])
+def test_u_substitution_step_sequences_are_explanatory_and_verified(latex, expected_rules, answer):
+    p = parse(latex)
+    topic, sol, result = run(latex)
+
+    assert topic == Topic.integral
+    assert result.verified, result.details
+    assert [step.rule for step in sol.steps] == expected_rules
+    assert "u =" in sol.steps[0].note and "du =" in sol.steps[0].note
+    assert sp.simplify(sp.diff(sol.answer - answer, x)) == 0
+    assert all(sp.simplify(sp.diff(step.after.doit() - sp.integrate(p.inner, x), x)) == 0
+               for step in sol.steps)
+    assert all(left.after == right.before for left, right in zip(sol.steps, sol.steps[1:]))
+
+    checked = verify_latex_steps(
+        p, topic, [(step.rule, sol.format_latex(step.before), sol.format_latex(step.after))
+                   for step in sol.steps],
+    )
+    assert checked.verified, checked.details
 
 
 def test_definite_integral_value():

@@ -79,9 +79,16 @@ def equivalent(a: sp.Basic, b: sp.Basic, antiderivative_vars: tuple[sp.Symbol, .
     b = b.doit()
     if a == b and not a.has(sp.nan):
         return decided("identical form", True)
-    diff = a - b
     if antiderivative_vars:
-        diff = sp.diff(diff, *antiderivative_vars)
+        def drop_abs_from_log(expr: sp.Basic) -> sp.Basic:
+            return expr.replace(
+                lambda node: isinstance(node, sp.log) and isinstance(node.args[0], sp.Abs),
+                lambda node: sp.log(node.args[0].args[0]),
+            )
+
+        diff = sp.diff(drop_abs_from_log(a) - drop_abs_from_log(b), *antiderivative_vars)
+    else:
+        diff = a - b
     stages = (
         ("simplify", sp.simplify),
         ("expand", lambda e: sp.expand(e, trig=False)),
@@ -335,13 +342,26 @@ def _rebuild(e: sp.Basic) -> sp.Basic:
         return e
 
 
+def _normalize_integral_coefficients(expr: sp.Basic) -> sp.Basic:
+    """Put constant factors outside integrals so equivalent written states can match."""
+    replacements = {}
+    for integral in expr.atoms(sp.Integral):
+        variables = tuple(limit[0] for limit in integral.limits)
+        coefficient, integrand = integral.function.as_independent(*variables, as_Add=False)
+        if coefficient != 1:
+            replacements[integral] = coefficient * sp.Integral(integrand, *integral.limits)
+    return expr.xreplace(replacements) if replacements else expr
+
+
 def _same_form(a: sp.Basic, b: sp.Basic, const_wrt: sp.Symbol | None) -> bool:
     """
     Is `a` the same written state as `b` (not merely equivalent)? Compared after expanding, with
     operators left unevaluated; for antiderivatives a difference that is constant is ignored.
     """
     try:
-        diff = sp.expand(_rebuild(a)) - sp.expand(_rebuild(b))
+        a = _normalize_integral_coefficients(_rebuild(a))
+        b = _normalize_integral_coefficients(_rebuild(b))
+        diff = sp.expand(a) - sp.expand(b)
     except Exception:
         return False
     if diff == 0:
@@ -548,9 +568,13 @@ def verify_user_steps(p: Parsed, topic: Topic, user_steps: list[str]) -> UserCha
                 if skipped == 0:
                     rule = chain[j].rule
                 else:
-                    # The row is labelled by the first rule the line applies; the rest go in the note.
-                    names = ", ".join(s.rule for s in chain[pos + 1:j + 1][:5])
-                    rule = f"{chain[pos + 1].rule} (skipped {skipped} step{'s' if skipped != 1 else ''})"
+                    rules = [s.rule for s in chain[pos + 1:j + 1]]
+                    primary = next(
+                        (name for name in rules if name not in ("linearity (sum)", "linearity (constant multiple)")),
+                        rules[0],
+                    )
+                    rule = f"{primary} (skipped {skipped} step{'s' if skipped != 1 else ''})"
+                    names = ", ".join(rules[:5])
                     note = f"correct; this line does several rules at once: {names}"
                 pos = j
                 break
